@@ -1,0 +1,14 @@
+font.family: serif
+font.size: 10
+axes.titlesize: 11
+axes.labelsize: 10
+legend.fontsize: 9
+xtick.labelsize: 9
+ytick.labelsize: 9
+lines.linewidth: 1.8
+axes.grid: True
+grid.alpha: 0.25
+grid.linestyle: --
+figure.dpi: 150
+savefig.dpi: 300
+savefig.bbox: tight
