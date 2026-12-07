@@ -1,0 +1,580 @@
+\documentclass[11pt,a4paper]{article}
+
+% ==============================================================================
+%                               PACKAGES & SETUP
+% ==============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.85in, headheight=14pt]{geometry}
+\usepackage{amsmath, amssymb, amsfonts, bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usepackage{subcaption}
+\usepackage{indentfirst}
+\usetikzlibrary{arrows.meta, positioning, shadows}
+
+% Colors & Styling
+\definecolor{navy}{RGB}{20, 45, 90}
+\definecolor{slate}{RGB}{70, 85, 105}
+\definecolor{lightgray}{RGB}{245, 247, 250}
+\definecolor{crimson}{RGB}{220,20,60}
+
+\hypersetup{colorlinks=true, linkcolor=navy, urlcolor=navy}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textit{1D Electrostatic Particle-in-Cell (PIC) Simulation}}
+\rhead{\small\textit{\'Ecole polytechnique}}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{\large\bfseries\color{navy}}{\thesection.}{0.5em}{}[\titlerule]
+\titleformat{\subsection}{\normalsize\bfseries\color{slate}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{10pt}{5pt}
+\titlespacing*{\subsection}{0pt}{7pt}{3pt}
+
+% Helper command for structural placeholders
+\newcommand{\plan}[1]{\noindent\textcolor{slate}{\textit{$\triangleright$ #1}}\par}
+
+% ==============================================================================
+%                               DOCUMENT START
+% ==============================================================================
+\begin{document}
+
+% ------------------------------------------------------------------------------
+% TITLE & ABSTRACT (Page 1 Top)
+% ------------------------------------------------------------------------------
+\begin{center}
+    {\LARGE \textbf{\color{navy} Particle In Cell simulations of the two-stream instability in plasma physics}} \\[0.5em]
+    {\normalsize Lukas Turci and Erwann Blanchet \\ PHY\_51171 Numerical Physics \\ December 2026 }
+\end{center}
+
+\vspace{0.3em}
+
+\begin{abstract}
+    We simulate 1D two-stream plasma instabilities [1] using a Particle-in-Cell simulation [2-6]. The code was first validated using three different benchmarks: cold plasma oscillations, warm plasma Langmuir waves and Bohm-Gross dispersion, and collisionless Landau damping. We then ran numerical diagnostics to check for model-related numerical effects (energy conservation, grid heating), analyzed the impact of particle shape functions, and addressed the trade-off between numerical cost and the shot-noise link to the number of particles per cell. Finally, we performed an instability analysis, studying the linear growth rate of vortices in phase space, the nonlinear stage (particle trapping and phase-space holes), and the bump-on-tail instability (warm core and fast-tail beam).
+\end{abstract}
+\vspace{0.5em}
+
+\tableofcontents
+\clearpage
+
+% ------------------------------------------------------------------------------
+% SECTION 1: INTRODUCTION & MODEL BUILDING
+% ------------------------------------------------------------------------------
+
+\section{Introduction and Model Building}
+
+\subsection{Kinetic Plasma Framework (Vlasov--Poisson System)}
+
+In this project, we restrict our attention to a one-dimensional (1D), unmagnetized ($B = 0$), electrostatic plasma along the $x$-axis. Furthermore, since ions are roughly $1836$ times more massive than electrons, they remain nearly stationary on electron oscillation timescales and act as a uniform, neutralizing positive background of density $n_0$. Under these assumptions, the system reduces to the coupled 1D Vlasov--Poisson equations for the electron distribution $f_e(x, v, t)$ [6] and the self-consistent electric field $E(x,t)$:
+
+\begin{equation}
+    \frac{\partial f_e}{\partial t} + v \frac{\partial f_e}{\partial x} + \frac{q}{m} E(x,t) \frac{\partial f_e}{\partial v} = 0, \qquad \frac{\partial E}{\partial x} = \frac{\rho(x,t)}{\varepsilon_0} = \frac{1}{\varepsilon_0}\left( n_0 |q| + q \int_{-\infty}^{+\infty} f_e(x,v,t)\,dv \right).
+\end{equation}
+
+Solving the Vlasov PDE directly on a 2D $(x,v)$ phase-space grid is computationally expensive. The Particle-in-Cell (PIC) method bridges this gap by combining two viewpoints: it samples $f_e(x,v,t)$ using a finite set of $N_p$ discrete Lagrangian macroparticles moving continuously in phase space, while solving for the macroscopic charge density $\rho$ and electric field $E$ on a stationary Eulerian spatial mesh [2, 3].
+
+\subsection{The Four-Stage 1D Electrostatic PIC Algorithm}
+
+To discretize the domain, we consider a periodic box $[0, L)$ divided into $N_x$ uniform grid cells of width $\Delta x = L / N_x$, with grid nodes located at $X_j = j\Delta x$ for $j = 0, 1, \dots, N_x - 1$. Meanwhile, $N_p$ electron macroparticles (each carrying normalized charge $q = -1$, mass $m = 1$, and permittivity $\varepsilon_0 = 1$) move freely across the domain with continuous positions $x_p \in [0, L)$ and velocities $v_p$.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        >=Stealth,
+        scale=1.0,
+        card/.style={
+            draw=navy!80,
+            thick,
+            rounded corners=8pt,
+            fill=white,
+            drop shadow={shadow xshift=1.5pt, shadow yshift=-1.5pt, opacity=0.12},
+            text width=3.6cm,
+            align=center,
+            minimum height=1.35cm,
+            font=\small
+        },
+        pill/.style={
+            fill=lightgray,
+            rounded corners=10pt,
+            inner xsep=10pt,
+            inner ysep=4pt,
+            font=\footnotesize\bfseries\color{navy}
+        }
+    ]
+        % ======================================================================
+        % (a) SPATIAL GRID & CLOUD-IN-CELL COUPLING
+        % ======================================================================
+        \node[pill, anchor=west] at (0.5, 4.9) {1. Spatial Mesh \& Particle Weighting};
+
+        % Soft background highlight for the active cell [X_j, X_{j+1}]
+        \fill[navy!5, rounded corners=4pt] (5, 2.8) rectangle (9, 4.1);
+
+        % Main 1D Grid Line
+        \draw[line width=1.4pt, navy!85] (1.0, 3.45) -- (14.0, 3.45);
+        
+        % Vertical Grid Ticks & Nodes
+        \foreach \x/\lbl in {2.0/{$X_{j-1}$}, 5.5/{$X_j$}, 9.5/{$X_{j+1}$}, 13.0/{$X_{j+2}$}} {
+            \draw[line width=1.2pt, navy!85] (\x, 3.3) -- (\x, 3.6);
+            \fill[navy] (\x, 3.45) circle (3pt);
+            \node[below=8pt, font=\small\color{slate}] at (\x, 3.45) {\lbl};
+        }
+
+        % Cell Spacing Indicator
+        \draw[<->, slate!80, thick] (9.5, 3.85) -- (13.0, 3.85)
+            node[midway, above=2pt, font=\footnotesize\color{slate}] {Cell width $\Delta x$};
+
+        % Continuous Particle
+        \fill[crimson] (7.0, 3.45) circle (5pt);
+        \draw[crimson!40, line width=2pt] (7.0, 3.45) circle (8pt);
+        \node[above=12pt, font=\small\bfseries\color{crimson}] at (7.0, 3.45) {Particle $x_p$};
+
+        % Clean Smooth Arcs to Nearest Nodes
+        \draw[->, thick, crimson!85, bend left=32] (6.8, 3.25) 
+            to node[below=3pt, font=\footnotesize\color{crimson!90!black}] {Weight $w_j$} (5.8, 2.9);
+        \draw[->, thick, crimson!85, bend right=32] (7.2, 3.25) 
+            to node[below=3pt, font=\footnotesize\color{crimson!90!black}] {Weight $w_{j+1}$} (9, 2.9);
+
+        % Subtle Divider Line
+        \draw[slate!25, thick] (0.5, 1.95) -- (14.5, 1.95);
+
+        % ======================================================================
+        % (b) FOUR-STAGE PIC TIME-STEPPING LOOP
+        % ======================================================================
+        \node[pill, anchor=west] at (0.5, 1.35) {2. Four-Stage PIC Cycle};
+
+        % Four Clean Cards Arranged in a Balanced Cycle
+        \node[card] (s1) at (2.5, 0.0) {
+            \textbf{\color{navy}1. Charge Deposition}\\[3pt]
+            \textcolor{slate}{\footnotesize Particles $\longrightarrow$ Grid $\rho$}
+        };
+
+        \node[card] (s2) at (7.5, 0.0) {
+            \textbf{\color{navy}2. Field Solve}\\[3pt]
+            \textcolor{slate}{\footnotesize Grid $\rho \longrightarrow$ Field $E$}
+        };
+
+        \node[card] (s3) at (12.5, 0.0) {
+            \textbf{\color{navy}3. Field Interpolation}\\[3pt]
+            \textcolor{slate}{\footnotesize Grid $E \longrightarrow$ Particles}
+        };
+
+        \node[card, text width=4.8cm] (s4) at (7.5, -2.1) {
+            \textbf{\color{navy}4. Particle Push (Leapfrog)}\\[3pt]
+            \textcolor{slate}{\footnotesize Advance positions \& velocities}
+        };
+
+        % Clean Connecting Arrows
+        \draw[->, line width=1.2pt, navy!75] (s1.east) -- (s2.west);
+        \draw[->, line width=1.2pt, navy!75] (s2.east) -- (s3.west);
+        \draw[->, line width=1.2pt, navy!75, rounded corners=8pt] (s3.south) |- (s4.east);
+        \draw[->, line width=1.2pt, navy!75, rounded corners=8pt] (s4.west) -| (s1.south);
+    \end{tikzpicture}
+    \caption{Overview of the 1D Electrostatic PIC Method: (Top) Continuous particles interact with their nearest Eulerian grid nodes via linear distance weights [4, 5]. (Bottom) The four-stage computational cycle repeated at every time step $\Delta t$.}
+    \label{fig:pic_loop}
+\end{figure}
+
+\begin{enumerate}[leftmargin=1.4em, itemsep=4pt]
+    \item Charge Deposition (Particle $\to$ Grid)
+
+    Using the Cloud-in-Cell (CIC) linear shape function, each particle $p$ at continuous position $x_p \in [0, L)$ is mapped to its two nearest grid nodes, $j = \lfloor x_p / \Delta x \rfloor$ and $j+1$, with weighting factors proportional to distance:
+    \begin{equation}
+        w_{j, p} = \frac{X_{j+1} - x_p}{\Delta x}, \qquad w_{j+1, p} = \frac{x_p - X_j}{\Delta x},
+    \end{equation}
+    where $X_j = j \Delta x$ is the spatial coordinate of grid node $j$.
+
+    Accumulating all particle contributions yields the discretized electron number density $n_j$ on grid node $j$:
+    \begin{equation}
+        n_j = \frac{n_0 L}{N_p \Delta x} \sum_{p=1}^{N_p} \left[ w_{j, p} \, \delta_{j, \lfloor x_p/\Delta x \rfloor} + w_{j+1, p} \, \delta_{j+1, \lfloor x_p/\Delta x \rfloor + 1} \right].
+    \end{equation}
+    Assuming a uniform neutralizing ion background $n_0$, the net charge density $\rho_j$ at node $j$ is:
+    \begin{equation}
+        \rho_j = e (n_0 - n_j).
+    \end{equation}
+
+    \item Field Solve on Grid
+
+    The electrostatic potential $\phi$ and electric field $E$ obey the 1D Poisson equation:
+    \begin{equation}
+        \frac{\partial^2 \phi}{\partial x^2} = -\frac{\rho(x)}{\varepsilon_0} = \frac{e}{\varepsilon_0} \left( n(x) - n_0 \right), \qquad E(x) = -\frac{\partial \phi}{\partial x}.
+    \end{equation}
+    Subject to periodic boundary conditions on $[0, L)$, the grid charge density $\rho_j$ is transformed into Fourier space via the Fast Fourier Transform (FFT) [3], yielding spectral modes $\hat{\rho}_k$ at discrete wavenumbers $k_m = 2\pi m / L$. In Fourier space, spatial differentiation becomes algebraic multiplication ($i k_m \hat{E}_k = \hat{\rho}_k / \varepsilon_0$), giving the spectral electric field:
+    \begin{equation}
+        \hat{E}_k = \begin{cases} -\dfrac{i\,\hat{\rho}_k}{\varepsilon_0 k_m}, & k_m \neq 0, \\[6pt] 0, & k_m = 0 \text{ (global charge neutrality)}. \end{cases}
+    \end{equation}
+    Applying an inverse FFT transforms $\hat{E}_k$ back into real space to obtain the electric field $E_j = \mathrm{Re}\left[\mathcal{F}^{-1}\{\hat{E}_k\}\right]$ at each grid node $j$.
+
+    \item Field Interpolation (Grid $\to$ Particle)
+
+    To conserve total momentum and prevent unphysical self-forces, the electric field $E(x_p)$ at continuous particle position $x_p$ is interpolated using the exact same CIC weighting function used in charge deposition:
+    \begin{equation}
+        E(x_p) = w_{j, p} E_j + w_{j+1, p} E_{j+1},
+    \end{equation}
+    where $j = \lfloor x_p / \Delta x \rfloor$.
+
+    \item Particle Integrator / Push (Leapfrog Scheme)
+
+    The equations of motion for each particle under the electrostatic force are:
+    \begin{equation}
+        \frac{d x_p}{d t} = v_p, \quad \frac{d v_p}{d t} = \frac{q}{m} E(x_p).
+    \end{equation}
+    These are integrated using a time-staggered, 2nd-order symplectic Leapfrog scheme (the $B=0$ specialization of the Boris pusher [5]). Velocities are evaluated at half-integer time steps $t^{n+1/2}$ and positions at integer time steps $t^n$:
+    \begin{equation}
+        v_p^{n + 1/2} = v_p^{n - 1/2} + \left( \frac{q}{m} E(x_p^n) \right) \Delta t, \qquad x_p^{n+1} = \left( x_p^n + v_p^{n + 1/2} \Delta t \right) \pmod L.
+    \end{equation}
+\end{enumerate}
+
+\subsection{Illustrative Simulation: Counter-Propagating Electron Beams}
+
+We initialize $N_p = 50 000$ electron macroparticles ($q = -1$, $m = 1$, $\varepsilon_0 = 1$) uniformly in space across a periodic domain of length $L = 4\pi$ discretized into $N_x = 64$ grid cells ($\Delta x = L/N_x \approx 0.1963$). The background plasma density is $n_0 = N_p / L \approx 3978.87$. The simulation advances for $1000$ steps with a time step $\Delta t = 0.004$. The macroparticles are divided equally into two populations drifting with mean velocities $v_0 = +40$ and $v_0 = -40$ and thermal spread $v_{\text{th}} = 15$, seeded with a small harmonic spatial perturbation. We observe in Figure 2 the growth of phase-space vortices, as predicted by the theory.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.7\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_1.png}
+        \caption{Step 0 ($t = 0.000$): Initial counter-streaming beams and small field fluctuations.}
+        \label{fig:two_beams_1}
+    \end{subfigure}
+    
+    \vspace{0.3em}
+    \begin{subfigure}[b]{0.7\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_2.png}
+        \caption{Step 60 ($t = 0.240$): Spatial bunching and growth of the grid electric field $E(x)$.}
+        \label{fig:two_beams_2}
+    \end{subfigure}
+    
+    \vspace{0.3em}
+    \begin{subfigure}[b]{0.7\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_3.png}
+        \caption{Step 84 ($t = 0.336$): Nonlinear particle trapping and formation of phase-space vortices.}
+        \label{fig:two_beams_3}
+    \end{subfigure}
+    
+    \vspace{0.3em}
+    \begin{subfigure}[b]{0.7\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_4.png}
+        \caption{Step 168 ($t = 0.672$): Vortex coalescence into a single large phase-space hole.}
+        \label{fig:two_beams_4}
+    \end{subfigure}
+    
+    \caption{Time evolution of the two-beam PIC simulation showing phase space $(x, v)$ on the left and the grid electric field $E(x)$ (red) and charge density $\rho(x)$ (black) on the right across four snapshots.}
+    \label{fig:demo_two_beams}
+\end{figure}
+
+
+
+% ------------------------------------------------------------------------------
+% SECTION 2: PHYSICAL BENCHMARKS
+% ------------------------------------------------------------------------------
+\section{Physical Benchmarks}
+
+\subsection{Benchmark 1: Cold Plasma Oscillations at \texorpdfstring{$\omega_p$}{wp}}
+
+In a cold ($v_{\text{th}} = 0$), unmagnetized plasma, displacing a slab of electrons by a small perturbation $\delta x(x,t)$ relative to a fixed, uniform background of positive ions of density $n_0$ creates a local charge separation $\delta\rho = -e\,\delta n = e n_0 \partial_x(\delta x)$. By Gauss's law, $\partial_x E = \delta\rho / \varepsilon_0$, this generates a linear restoring electric field $E = (e n_0 / \varepsilon_0)\,\delta x$. Substituting this restoring field into the cold electron equation of motion $m_e \partial_t^2 (\delta x) = -e E$ yields a simple harmonic oscillator [7]:
+
+\begin{equation}
+    \frac{\partial^2 (\delta x)}{\partial t^2} + \omega_p^2\,\delta x = 0, \qquad \omega_p = \sqrt{\frac{n_0 e^2}{\varepsilon_0 m_e}}.
+\end{equation}
+To test this behavior, we initialize a cold plasma ($v_{\text{th}} = 0$, $N_p = 64{,}000$, $N_x = 64$, $L = 4\pi$, $\Delta t = 0.002$, $\omega_p \approx 71.36$) with a small sinusoidal spatial displacement $\delta x(x) = (\delta n / k)\sin(kx)$ ($\delta n = 10^{-3}$) across four spatial Fourier modes $m \in \{1, 2, 5, 10\}$ (corresponding to wavenumbers $k_m = 2\pi m / L \in \{0.5, 1.0, 2.5, 5.0\}$) and measure the oscillation frequency of the resulting spectral electric field $\hat{E}_k(t)$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{pic_presentation_assets/02_validation_benchmarks/bench1_cold_plasma_oscillations.png}
+    \caption{Cold plasma oscillation benchmark: space-time evolution of $E(x,t)$ (top and middle left), comparison of $\mathrm{Im}(\hat{E}_k(t))$ with analytical cosine oscillations for modes $m = 1$ and $m = 5$ (top and middle right), and normalized spectral power across modes $m \in \{1, 2, 5, 10\}$ compared against $\omega_p$ (bottom).}
+    \label{fig:bench1}
+\end{figure}
+For the fundamental mode $m = 1$ ($k = 0.50$), the simulated field $\mathrm{Im}(\hat{E}_k(t))$ matches the analytical prediction $E_0 \cos(\omega_p t)$ with $\omega / \omega_p = 1$ ($0\%$ error), and mode $m = 2$ ($k = 1.00$) yields $\omega / \omega_p = 0.9976$ ($0.24\%$ error). At shorter wavelengths ($m = 5$ with $k = 2.50$ and $m = 10$ with $k = 5.00$), the measured frequencies shift slightly downward to $\omega / \omega_p = 0.9808$ ($1.92\%$ error) and $\omega / \omega_p = 0.9211$ ($7.89\%$ error), respectively. 
+
+Notice that as $k$ increases, the measured frequency decreases slightly from $\omega_p$ ($m=1$) to $0.9808\,\omega_p$ ($m=5$) and $0.9211\,\omega_p$ ($m=10$). This small systematic shift is a classic PIC numerical signature caused by Cloud-in-Cell (CIC) finite-size particle smoothing: because CIC linearly spreads charge onto adjacent grid nodes separated by $\Delta x = L / 64 \approx 0.196$, short-wavelength electric fields are slightly attenuated during both charge deposition and force interpolation by a factor of $\mathrm{sinc}^2(k\Delta x / 2)$ [2].
+Expanding for small $k\Delta x$, the effective numerical plasma frequency behaves as:
+
+\begin{equation}
+    \frac{\omega_{\text{num}}(k)}{\omega_p} \approx \left(1 - \frac{(k\Delta x)^2}{12}\right) + \frac{(\omega_p \Delta t)^2}{24}
+\end{equation}
+
+where the first correction is the CIC grid softening and the second is the slight Leapfrog time-step shift ($+0.085\%$). For $m = 1$, those two tiny effects cancel out to $0.00\%$ error, while at $m = 3$ the grid softening dominates by $-7.89\%$.
+
+
+\subsection{Benchmark 2: Warm Plasma Langmuir Waves (Bohm--Gross Dispersion)}
+
+When electrons possess a finite thermal velocity $v_{\text{th}} = \sqrt{k_B T_e / m_e} > 0$, thermal motion introduces a characteristic shielding scale known as the electron Debye length, $\lambda_D = v_{\text{th}} / \omega_p$. In this warm regime, spatial density perturbations generate electron pressure gradients ($\nabla P_e = 3 k_B T_e \nabla n_e$ for adiabatic 1D compression) alongside the electrostatic restoring force. As a result, plasma oscillations no longer remain stationary ($\partial \omega / \partial k \neq 0$), but instead propagate through the plasma as dispersive longitudinal electrostatic waves known as Langmuir waves [8].
+
+Combining the linearized fluid continuity, momentum, and Poisson equations with an adiabatic equation of state yields the Bohm--Gross dispersion relation linking the wave frequency $\omega$ to the wavenumber $k = 2\pi / \lambda$:
+\begin{equation}
+    \omega^2 = \omega_p^2 + 3 k^2 v_{\text{th}}^2,
+\end{equation}
+which can equivalently be written in normalized form as $(\omega / \omega_p)^2 = 1 + 3 (k \lambda_D)^2$ [8].
+
+To verify this dispersion relation, we initialize a quiet-start Maxwellian electron plasma with finite thermal velocity $v_{\text{th}} > 0$ and apply small harmonic perturbations across a sweep of spatial modes $m$ (wavenumbers $k_m = 2\pi m / L$). For each mode, we extract the dominant oscillation frequency $\omega(k)$ via Fourier transform of $\hat{E}_k(t)$. As shown in Figure~\ref{fig:bench2}, the simulated frequencies follow the upward parabolic shift predicted by the Bohm--Gross relation in the long-wavelength regime ($k\lambda_D \lesssim 0.35$). At larger wavenumbers ($k\lambda_D \gtrsim 0.4$), the numerical curve bends slightly below the fluid approximation due to kinetic Vlasov corrections and finite-grid smoothing [2, 9]. 
+First modes ($m = 1\text{--}4$, $k\lambda_D \le 0.39$) indeed seems to match the 1D adiabatic dispersion relation ($\gamma_e = 3$):
+
+$$\omega = \sqrt{\omega_p^2 + 3k^2 v_{th}^2}$$
+
+with $m = 3, 4$ showing the slight upward $+\frac{15}{2} k^4 \lambda_D^4$ kinetic pressure correction.
+For higher modes ($m = 5, 7, 10$), the Bohm–Gross expansion assumption $k\lambda_D \ll 1$ ($v_{ph} \gg v_{th}$) doesn't fit anymore. Above $k\lambda_D \approx 0.5$, strong Landau damping bends the true root below the parabolic fluid curve; including $m = 5$ in the linear fit $\omega^2 = \omega_p^2 + \gamma_e v_{th}^2 k^2$ pulls the measured slope below $3v_{th}^2 = 588$ to $\gamma_e = 2.26$.
+
+
+And finally, we see that increasing $k$ shifts the peak frequency rightward via the $3k^2 v_{th}^2$ pressure term, while faster Landau damping broadens the Lorentzian spectral width until the coherent peak dissolves into broadband thermal noise at $m = 7, 10$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{pic_presentation_assets/02_validation_benchmarks/bench2_bohm_gross_dispersion.png}
+    \caption{Warm plasma Langmuir wave benchmark: measured oscillation frequencies $\omega(k)$ across a sweep of wavenumbers $k$ compared against the theoretical Bohm--Gross dispersion curve $\omega^2 = \omega_p^2 + 3k^2 v_{\text{th}}^2$.}
+    \label{fig:bench2}
+\end{figure}
+
+\subsection{Benchmark 3: Collisionless Landau Damping}
+
+Landau damping is a kinetic phenomenon in which electrostatic Langmuir waves decay exponentially in amplitude in the complete absence of binary particle collisions. Instead of collisional dissipation, energy is exchanged directly via wave-particle resonance with electrons traveling near the wave phase velocity $v_{\text{ph}} = \omega / k$:
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt]
+    \item Electrons moving slightly slower than $v_{\text{ph}}$ absorb energy from the wave potential and accelerate.
+    \item Electrons moving slightly faster than $v_{\text{ph}}$ lose energy to the wave and decelerate.
+\end{itemize}
+In a Maxwellian velocity distribution $f_0(v) \propto \exp(-v^2 / 2v_{\text{th}}^2)$, the velocity gradient is negative ($\partial f_0 / \partial v < 0$), meaning there are more resonant particles slightly below $v_{\text{ph}}$ than above it. Consequently, more particles gain energy than lose energy, producing a net collisionless damping of the electrostatic field.
+
+For small-amplitude perturbations in the weak-damping regime ($k \lambda_D \ll 1$), the electric field envelope decays exponentially as $|\hat{E}_k(t)| \propto e^{-\gamma_L t}$, where the asymptotic Landau damping rate $\gamma_L$ is given by:
+\begin{equation}
+    \gamma_L \approx \sqrt{\frac{\pi}{8}} \frac{\omega_p}{(k \lambda_D)^3} \exp\left( -\frac{1}{2 k^2 \lambda_D^2} - \frac{3}{2} \right),
+\end{equation}
+and the exact complex frequency $\omega = \omega_r - i\gamma_L$ satisfies the linearized Vlasov--Poisson dispersion relation $1 + (k\lambda_D)^{-2}[1 + \zeta Z(\zeta)] = 0$, where $\zeta = \omega / (\sqrt{2} k v_{\text{th}})$ and $Z(\zeta)$ is the plasma dispersion function [10].
+
+To test this kinetic effect, we initialize a quiet-start Maxwellian electron plasma with antithetic velocity pairs ($\pm v_p$), and apply a small-amplitude perturbation at $k\lambda_D \in [0.25, 0.45]$. 
+As shown in Figure~\ref{fig:bench3}, the logarithmic envelope $\ln|\hat{E}_k(t)|$ exhibits a clear linear decay over several plasma periods before reaching the discrete PIC statistical noise floor. Linear regression of the decay slope agrees closely with both the asymptotic formula and the exact root of the Vlasov dispersion relation.
+In linear Vlasov–Poisson theory ($1 + \chi_e(k, \omega) = 0$), expanding the plasma dispersion function $Z(\zeta)$ for $k\lambda_D \ll 1$ gives the analytical Landau damping rate:
+
+
+$$\frac{\gamma_L}{\omega_p} = -\frac{\mathrm{Im}\,\chi_e}{\omega_p \left.\frac{\partial\,\mathrm{Re}\,\chi_e}{\partial \omega}\right\vert{}_{\omega_r}} \approx \sqrt{\frac{\pi}{8}} \frac{1}{(k\lambda_D)^3} \exp\left(-\frac{1}{2k^2\lambda_D^2} - \frac{3}{2}\right)$$
+
+Plotting $\ln \vert{}\hat{E}_k(t)\vert{}$ vs. $\omega_p t$ turns the exponential envelope $E_0 e^{-\gamma_L t}$ into straight lines of slope $-\gamma_L / \omega_p$, visibly steepening as $k\lambda_D$ rises from $0.272$ to $0.367$.
+
+Because $k\lambda_D$ enters inside $\exp(-1 / 2k^2\lambda_D^2)$, a $35\%$ increase in $v_{th}$ ($55 \to 74$) produces an $\sim 8\times$ surge in the theoretical damping rate ($0.0082 \to 0.0688$), which the PIC measurements track closely. We also see that $v_{th} = 74$ ($k\lambda_D = 0.367$) dips below the red curve. Two effects account for $\gamma_{\text{meas}}/\omega_p = 0.0502 < 0.0688$:
+The textbook formula sets $\omega_r \approx \omega_p$ in the exponent; keeping the Bohm–Gross frequency boost $\omega_r^2 = \omega_p^2 + 3k^2 v_{th}^2$ replaces $-\frac{3}{2}$ with $-\frac{3}{2} - \mathcal{O}(k^2\lambda_D^2)$, lowering the exact Vlasov root by ~18\% at $k\lambda_D = 0.367$. And, at rapid damping, the wave hits the $1/\sqrt{\text{PPC}}$ thermal noise floor within approximately 2 oscillation cycles, which weakens the PIC curve fitting.
+
+The bottom panels directly visualize the microscopic energy exchange driving collisionless damping in a 1D Maxwellian equilibrium:
+
+$$f_0(v) = \frac{1}{\sqrt{2\pi}\,v_{th}} \exp\left(-\frac{v^2}{2v_{th}^2}\right), \qquad \frac{\partial f_0}{\partial v} = -\frac{v}{v_{th}^2} f_0(v)$$
+
+Because $f_0(\pm v_{ph}) = f_0(0) e^{-\frac{1}{2}(3.59)^2} \approx 1.6 \times 10^{-3}\,f_0(0)$, the log scale reveals the resonant zones at $\pm v_{ph} = \pm \omega_r / k = \pm 244.3$ ($3.59\,v_{th}$) for both traveling wave components (row 4, left). Integrating the Vlasov equation around the resonant pole $v = v_{ph}$ yields a net energy transfer rate proportional to the velocity gradient:
+
+$$\frac{d W_{\text{elec}}}{dt} \propto \left. v_{ph} \frac{\partial f_0}{\partial v} \right\vert{}_{v = v_{ph}} < 0$$
+
+Zooming into $v \in [170, 290]$ (row 4, right) confirms that $f_0(v)$ slopes downward across $v_{ph} = 244.3$: strictly more electrons move slightly slower than the wave ($v \lesssim v_{ph}$, accelerated by the wave potential and gaining energy) than slightly faster ($v \gtrsim v_{ph}$, decelerated and returning energy), draining electrostatic wave energy purely through phase mixing.
+
+\noindent
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{pic_presentation_assets/02_validation_benchmarks/bench3_landau_damping.png}
+    \captionof{figure}{Collisionless Landau damping benchmark: exponential decay of the spectral electric field $|\hat{E}_k(t)|$ compared against theoretical damping rates.}
+    \label{fig:bench3}
+\end{figure}
+
+% ------------------------------------------------------------------------------
+% SECTION 3: NUMERICAL DIAGNOSTICS
+% ------------------------------------------------------------------------------
+\newpage
+\section{Numerical Diagnostics}
+
+\subsection{Time-Step Stability and Total Energy Conservation}
+
+In an isolated, periodic electrostatic plasma with no external driving forces, the total energy $W_{\text{tot}}(t)$ is the sum of the macroparticle kinetic energy $W_{\text{kin}}(t)$ and the grid electrostatic field energy $W_{\text{elec}}(t)$:
+\begin{equation}
+    W_{\text{tot}}(t) = W_{\text{kin}}(t) + W_{\text{elec}}(t), \qquad W_{\text{kin}} = \frac{1}{2} m \sum_{p=1}^{N_p} v_p^2, \qquad W_{\text{elec}} = \frac{\varepsilon_0 \Delta x}{2} \sum_{j=0}^{N_x - 1} E_j^2.
+\end{equation}
+While continuous Vlasov--Poisson dynamics conserve $W_{\text{tot}}$ exactly, explicit time-stepping introduces discretization errors. Linear stability analysis of the time-centered Leapfrog integrator requires the normalized time step to satisfy $\omega_p \Delta t < 2$ [2, 11].
+
+To test this stability boundary and verify energy conservation, we perform a sweep of $\omega_p \Delta t$ across stable and unstable regimes, as shown in Figure~\ref{fig:diag1}. For $\omega_p \Delta t < 2$ (such as $\omega_p \Delta t = 0.10$ and $1.00$), the symplectic integrator bounds total energy drift below $0.75\%$ over the full simulation and exhibits second-order convergence $\mathcal{O}(\Delta t^2)$ prior to reaching the spatial aliasing floor. Immediately above the critical threshold ($\omega_p \Delta t = 2.06$ and $10.00$), numerical instability sets in and total energy grows exponentially by several orders of magnitude.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag1_energy_conservation_dt.png}
+    \caption{Time-step stability and energy conservation diagnostic across $\omega_p \Delta t$: energy partition and relative drift in stable ($\omega_p \Delta t < 2$) and unstable ($\omega_p \Delta t > 2$) regimes, second-order convergence scaling, and pinpoint verification of the Leapfrog stability threshold $\omega_p \Delta t = 2$.}
+    \label{fig:diag1}
+\end{figure}
+
+\subsection{Numerical Grid Heating and Debye-Length Aliasing}
+
+Even when $\omega_p \Delta t < 2$, finite spatial grid spacing $\Delta x$ introduces aliasing between continuous particle coordinates and discrete Fourier grid modes. When the mesh fails to resolve the electron Debye length ($\Delta x / \lambda_D \gtrsim 1$), short-wavelength spatial fluctuations alias onto low-wavenumber modes, generating unphysical stochastic forces that gradually heat the plasma and broaden the Maxwellian velocity distribution [2, 12].
+
+Figure~\ref{fig:diag2} illustrates this numerical heating across a sweep of grid resolution ratios $\Delta x / \lambda_D$ over $\omega_p t = 300$. When the Debye length is well resolved ($\Delta x / \lambda_D = 0.1$), total energy fluctuates around zero with less than $0.1\%$ drift and negligible thermal broadening ($\Delta T / T_0 \approx +0.07\%$). As the grid becomes under-resolved ($\Delta x / \lambda_D = 1.6$, $3.2$, and $5.0$), the linear heating rate $\Gamma_{\text{heat}} / \omega_p$ rises sharply—crossing the standard Nyquist aliasing boundary at $\Delta x / \lambda_D = \pi$—and causes substantial secular energy growth (up to $+18.5\%$ at $\Delta x / \lambda_D = 5.0$) accompanied by visible flattening of the velocity distribution.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag2_numerical_heating_aliasing.png}
+    \caption{Numerical grid heating diagnostic across spatial resolution ratios $\Delta x / \lambda_D$: secular total energy growth, velocity-space thermal broadening, onset of finite-grid aliasing near $\Delta x / \lambda_D = \pi$, and long-time energy trajectories.}
+    \label{fig:diag2}
+\end{figure}
+
+\subsection{Comparison of Particle Shape Functions (NGP, CIC, TSC)}
+
+The smoothness and aliasing resistance of a PIC solver depend on the shape function $S(x)$ used to couple macroparticles and grid nodes [2, 11], which filters short wavelengths in Fourier space according to $S(k) = \mathrm{sinc}^{p+1}(k\Delta x / 2)$ for order $p$:
+\begin{itemize}[leftmargin=1.4em, itemsep=2pt]
+    \item Nearest Grid Point (NGP, 0th-order): Assigns $100\%$ of particle charge to the single nearest grid node, producing discontinuous force jumps whenever particles cross cell boundaries.
+    \item Cloud-in-Cell (CIC, 1st-order): Linearly interpolates charge across two adjacent nodes, eliminating discontinuous cell-crossing force jumps.
+    \item Triangular Shaped Cloud (TSC, 2nd-order): Uses a quadratic spline spanning three grid nodes ($j-1, j, j+1$), further suppressing high-$k$ grid noise.
+\end{itemize}
+
+Figure~\ref{fig:diag3} compares all three shape functions in an under-resolved test case ($\Delta x / \lambda_D = 2.5$, $N_p = 16{,}000$). Moving from NGP to CIC and TSC progressively smooths the spatial electric field $E(x)$, reducing cell-to-cell field jumps from $18.21$ (NGP) to $6.09$ (CIC) and $3.03$ (TSC). Consequently, total numerical energy drift over $\omega_p t = 250$ drops by more than two orders of magnitude—from $+45.23\%$ for NGP down to $+2.39\%$ for CIC and $+0.30\%$ for TSC—while CPU execution time increases modestly from $1.40\,\mathrm{s}$ (NGP) to $2.98\,\mathrm{s}$ (CIC) and $4.14\,\mathrm{s}$ (TSC), confirming CIC as an effective balance between accuracy and computational cost.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag3_shape_functions_ngp_cic_tsc.png}
+    \caption{Comparison of 0th-order NGP, 1st-order CIC, and 2nd-order TSC particle shape functions ($\Delta x / \lambda_D = 2.5$, $N_p = 16{,}000$): spatial smoothness of $E(x)$ and $\rho(x)$, numerical heating rates, spectral filtering factor $S(k)$, and accuracy-versus-runtime trade-off.}
+    \label{fig:diag3}
+\end{figure}
+
+\clearpage
+
+\subsection{Statistical Shot-Noise Scaling with Particles Per Cell (PPC)}
+
+Because each computational macroparticle represents a large cluster of physical electrons, discrete Monte Carlo sampling fluctuations in initial particle positions and velocities create background electrostatic field fluctuations ("shot noise") [2, 11, 12]. By central limit statistics, the variance of grid charge density fluctuations scales inversely with the average number of particles per cell, $N_{\text{ppc}} = N_p / N_x$:
+\begin{equation}
+    \langle W_{\text{elec,noise}} \rangle \propto \frac{1}{N_{\text{ppc}}}, \qquad E_{\text{rms,noise}} \propto \frac{1}{\sqrt{N_{\text{ppc}}}}.
+\end{equation}
+
+Figure~\ref{fig:diag4} demonstrates this scaling across a sweep from $N_{\text{ppc}} = 8$ ($N_p = 512$) to $N_{\text{ppc}} = 1024$ ($N_p = 65{,}536$). Increasing $N_{\text{ppc}}$ smooths the discrete velocity histogram toward a continuous Maxwellian distribution and lowers the time-averaged electrostatic noise floor from $10.35\%$ of initial thermal energy at $N_{\text{ppc}} = 16$ down to $0.48\%$ at $N_{\text{ppc}} = 1024$. On a log-log scale, the measured noise floor follows the theoretical $N_{\text{ppc}}^{-1}$ energy scaling law while CPU runtime scales linearly with total particle count $N_p$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag4_ppc_shot_noise.png}
+    \caption{Statistical shot-noise scaling with particles per cell ($N_{\text{ppc}} = N_p / N_x$): electrostatic field energy fluctuations, velocity distribution granularity, log-log verification of $N_{\text{ppc}}^{-1}$ noise scaling, and accuracy-versus-CPU-time trade-off.}
+    \label{fig:diag4}
+\end{figure}
+
+
+% ------------------------------------------------------------------------------
+% SECTION 4: INSTABILITY ANALYSIS
+% ------------------------------------------------------------------------------
+
+\section{Instability Analysis: Kinetic Beam-Plasma Instabilities}
+
+\subsection{Linear Regime: Kinetic Dispersion Relation and Growth Rate \texorpdfstring{$\gamma(k)$}{gamma(k)}}
+
+When two symmetric electron beams counter-propagate with drift velocities $\pm v_0$ and thermal spread $v_{\text{th}}$ through a stationary neutralizing ion background, the equilibrium distribution $f_0(v) = \frac{1}{2}[f_M(v - v_0) + f_M(v + v_0)]$ features a local minimum between two peaks, creating regions where $\partial f_0 / \partial v > 0$. Substituting $f_0(v)$ into the linearized 1D Vlasov--Poisson dielectric function yields the kinetic two-stream dispersion relation:
+\begin{equation}
+    1 - \frac{\omega_p^2}{2 k^2 v_{\text{th}}^2} \left[ Z'\!\left(\frac{\omega - k v_0}{\sqrt{2} k v_{\text{th}}}\right) + Z'\!\left(\frac{\omega + k v_0}{\sqrt{2} k v_{\text{th}}}\right) \right] = 0.
+\end{equation}
+In the cold-beam limit ($v_{\text{th}} \to 0$), this reduces to the fourth-order algebraic dispersion equation:
+\begin{equation}
+    1 - \frac{\omega_p^2 / 2}{(\omega - k v_0)^2} - \frac{\omega_p^2 / 2}{(\omega + k v_0)^2} = 0,
+\end{equation}
+which admits a purely growing unstable root ($\omega = i\gamma$ with $\gamma > 0$) across the wavenumber band $0 < k v_0 < \omega_p$, reaching a maximum theoretical growth rate $\gamma_{\max} / \omega_p = 1 / (2\sqrt{2}) \approx 0.3536$ at $k_{\max} v_0 / \omega_p = \sqrt{3}/2 \approx 0.866$ (or $k v_0 / \omega_p \approx 0.612$ depending on beam density normalization) [9, 10, 13].
+
+Figure~\ref{fig:instab1} illustrates the four-stage evolution of the $m = 2$ mode ($k v_0 / \omega_p = 0.61$, $v_0 = \pm 43.7$), where the linear growth rate extracted from $\ln|\hat{E}_2(t)|$ is $\gamma / \omega_p = 0.3526$, matching linear theory within $0.27\%$. To map the full dispersion curve, Figure~\ref{fig:instab2} presents a mode sweep across $m = 1 \dots 8$: modes $m = 1$ through $m = 5$ ($k v_0 / \omega_p < 1$) exhibit clean exponential growth matching the theoretical dispersion curve, whereas shorter-wavelength modes $m = 6, 7, 8$ ($k v_0 / \omega_p \ge 1$) remain linearly stable until nonlinear harmonic spill-over occurs at later times.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab1_two_stream_overview.png}
+    \caption{Overview of the two-stream instability ($m = 2$, $k v_0 / \omega_p = 0.61$): phase-space evolution across initial counter-streaming beams, linear bunching, wave breaking, and trapped phase-space holes (top and middle), alongside exponential mode growth and beam-to-wave energy conversion (bottom).}
+    \label{fig:instab1}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab2_growth_rate_vs_k.png}
+    \caption{Two-stream linear dispersion verification across modes $m = 1 \dots 8$: time evolution of unstable modes ($m = 1, 4$) versus linearly stable cutoff modes ($m = 6, 8$), and comparison of measured PIC growth rates $\gamma(k)/\omega_p$ against linear kinetic theory.}
+    \label{fig:instab2}
+\end{figure}
+
+\subsection{Nonlinear Regime: Saturation, Particle Trapping, and Phase-Space Holes}
+
+As the electrostatic potential amplitude $\phi(x)$ grows, linear perturbation theory breaks down once the trapping velocity width $v_{\text{tr}}(x) = \sqrt{2|q|(\phi(x) - \phi_{\min})/m}$ becomes comparable to the beam drift speed $v_0$. At saturation ($\omega_p t_{\text{sat}} \approx 29.8$), roughly $34.2\%$ of the initial beam kinetic energy has been converted into electrostatic field energy, and particles become trapped inside the wave potential troughs [2, 9, 14].
+
+Figure~\ref{fig:instab3} details these nonlinear kinetic structures at $\omega_p t = 94.2$. Inside the phase-space separatrix ($v_{\text{sep}}(x) = \pm\sqrt{2|q|(\phi(x)-\phi_{\min})/m}$), roughly $44.1\%$ of the electrons execute closed rotational orbits around the potential maxima (O-points) at the nonlinear bounce frequency $\omega_b = \sqrt{|q| k E_{\max} / m}$ (period $T_B = 2\pi/\omega_b$), while passing electrons follow open wavy trajectories outside the separatrix. This vortex roll-up carves out depleted low-density cavities in coarse-grained phase space $f(x,v)$ known as Bernstein--Greene--Kruskal (BGK) phase-space holes, while flattening the spatially averaged velocity distribution $f(v)$ into a broad plateau between $\pm v_{\text{tr}}$.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab3_nonlinear_trapping_holes.png}
+    \caption{Nonlinear saturation and particle trapping diagnostics: phase-space separatrix and depleted BGK electron holes (top), Lagrangian trajectories and bounce oscillations of trapped versus passing electrons (middle), and nonlinear amplitude oscillations with velocity plateau flattening (bottom).}
+    \label{fig:instab3}
+\end{figure}
+
+\subsection{Bump-on-Tail Instability}
+
+The bump-on-tail instability is an asymmetric variant in which a low-density, high-velocity electron beam ($5\%$ of total density, drifting at $v_b = 62$) sits on the high-velocity tail of a dense thermal Maxwellian core ($95\%$ of total density, $v_{\text{th},c} = 10$). Because the tail bump creates a localized region of positive slope ($\partial f_0 / \partial v > 0$) near the resonant wave phase velocity $v_{\text{ph}} = \omega / k \approx 49.8$, inverse Landau damping transfers kinetic energy from the fast beam into a rightward-propagating Langmuir wave [2, 9, 10].
+
+As shown in Figure~\ref{fig:instab4} for mode $m = 3$, the electric field propagates at phase velocity $dx/dt = v_{\text{ph}} \approx 49.8$ and grows exponentially at $\gamma / \omega_p = 0.1865$, agreeing closely with the Vlasov kinetic prediction ($0.1962$, $4.97\%$ error). At saturation ($\omega_p t_{\text{sat}} \approx 32.5$), resonant tail electrons are trapped in the moving potential troughs—forming traveling phase-space holes centered at $v = v_{\text{ph}}$ while the thermal core responds adiabatically—and quasilinear diffusion flattens the high-velocity bump into a monotonic plateau.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab4_bump_on_tail_overview.png}
+    \caption{Bump-on-tail instability ($m = 3$, $v_{\text{ph}} = 49.8$): asymmetric beam trapping and traveling phase-space holes in the wave frame (top), rightward-propagating space-time wave packet and inverse Landau damping growth rate (middle), and quasilinear plateau flattening with beam-to-wave energy transfer (bottom).}
+    \label{fig:instab4}
+\end{figure}
+% ------------------------------------------------------------------------------
+% SECTION 5: CONCLUSION
+% ------------------------------------------------------------------------------
+\section{Conclusion}
+
+In this project, we implemented and validated a one-dimensional electrostatic Particle-in-Cell (PIC) solver coupling Lagrangian macroparticles to a spectral FFT Poisson field solver via Cloud-in-Cell interpolation and a symplectic Leapfrog integrator. Across all validation benchmarks, the code accurately reproduces foundational kinetic plasma phenomena: cold plasma oscillations match the natural plasma frequency $\omega_p$ with scale invariance, warm Langmuir waves follow the Bohm--Gross dispersion relation, and small-amplitude perturbations in a Maxwellian plasma undergo collisionless Landau damping at rates consistent with linear Vlasov theory.
+
+\vspace{0.5em}
+
+Systematic numerical diagnostics further confirmed the stability and conservation properties of the algorithm while quantifying discretization trade-offs. Total energy remains bounded when respecting the Leapfrog stability criterion ($\omega_p \Delta t < 2$), spatial grid heating is suppressed when resolving the Debye length ($\Delta x / \lambda_D \lesssim 1$), higher-order shape functions (CIC and TSC) substantially reduce cell-crossing force noise compared to NGP, and statistical shot noise decreases inversely with the number of particles per cell ($N_{\text{ppc}}^{-1}$). Finally, applying the validated solver to beam-plasma configurations captured both the linear and nonlinear physics of the two-stream and bump-on-tail instabilities (reproducing theoretical exponential growth rates, wave-particle trapping, quasilinear velocity plateau flattening, and the formation of coherent BGK phase-space holes) confirming that the simulation framework reliably models kinetic plasma dynamics from linear onset through nonlinear saturation.
+
+
+% ------------------------------------------------------------------------------
+% PAGE 6: REFERENCES
+% ------------------------------------------------------------------------------
+\clearpage
+\section{References}
+
+\begin{enumerate}[leftmargin=1.8em, itemsep=6pt, label={[\arabic*]}]
+    \item Wikipedia — Two-stream instability.
+    \url{https://en.wikipedia.org/wiki/Two-stream_instability}
+
+    \item C. K. Birdsall and A. B. Langdon — Plasma Physics via Computer Simulation, CRC Press (2004).
+
+    \item J. M. Dawson — Particle simulation of plasmas, Reviews of Modern Physics, Vol. 55, No. 2, pp. 403--447 (1983).
+    \url{https://doi.org/10.1103/RevModPhys.55.403} 
+
+    \item A. Spitkovsky — Kinetic Plasma Simulations, Princeton University / Institute for Advanced Study Lecture Notes (2009).
+    \url{https://static.ias.edu/pitp/archive/2009files/Lecture_Notes/Spitkovsky%5B2%5D.pdf} 
+
+    \item F. Musacchio — Particle-in-Cell methods in kinetic plasma simulations, Lecture Notes / Technical Report (2020).
+    \url{https://www.fabriziomusacchio.com/blog/2020-09-23-particle_in_cell/} 
+
+    \item G. Lapenta — Kinetic Plasma Simulation: Particle In Cell Method, KU Leuven KT-2 Lecture Notes.
+    \url{https://juser.fz-juelich.de/record/283633/files/Lapenta_KT-2.pdf} 
+
+    \item Tonks, L., \& Langmuir, I. Oscillations in Ionized Gases. Physical Review, 33(2), 195–210. (1929).
+    \url{https://www.columbia.edu/~mem4/ap6101/Tonks_Langmuir_PR29.pdf}
+
+    \item Bohm, D., \& Gross, E. P. Theory of Plasma Oscillations. A. Origin of Medium-Like Behavior. Physical Review, 75(12), 1851–1864. (1949).
+    \url{https://journals.aps.org/pr/pdf/10.1103/PhysRev.75.1851}
+
+    \item Krall, N. A., \& Trivelpiece, A. W. Principles of Plasma Physics. McGraw-Hill. (1973).
+    \url{https://fr.scribd.com/document/95929559/Krall-Principles-of-Plasma-Physics-1973}
+
+    \item Ichimaru, S. Basic Principles of Plasma Physics: A Statistical Approach. W. A. Benjamin. (1973).
+    \url{https://api.pageplace.de/preview/DT0400.9780429970665_A35114611/preview-9780429970665_A35114611.pdf}
+
+    \item Hockney, R. W., \& Eastwood, J. W. Computer Simulation Using Particles. IOP Publishing / CRC Press (1988).
+    \url{https://www.taylorfrancis.com/books/mono/10.1201/9780367806934/computer-simulation-using-particles-hockney-eastwood}
+
+    \item Langdon, A. B. Effects of the Spatial Grid in Simulation Plasmas. Journal of Computational Physics, 6(2), 247–267. (1970).
+    \url{https://www.sciencedirect.com/science/article/pii/0021999170900240?via%3Dihub}
+
+    \item Fried, B. D., \& Conte, S. D. The Plasma Dispersion Function: The Hilbert Transform of the Gaussian. Academic Press (1961).
+
+    \item O'Neil, T. M. Nonlinear Evolution of Electrostatic Waves. Physics of Fluids (1965), 8(12), 2255–2262.
+
+    
+
+\end{enumerate}
+
+\end{document}
