@@ -243,7 +243,7 @@ We initialize $N_p = 50 000$ electron macroparticles ($q = -1$, $m = 1$, $\varep
     \centering
     \begin{subfigure}[b]{0.7\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_1.png}
+        \includegraphics[width=\textwidth]{figures/01_initial_two_beams/two_beams_1.png}
         \caption{Step 0 ($t = 0.000$): Initial counter-streaming beams and small field fluctuations.}
         \label{fig:two_beams_1}
     \end{subfigure}
@@ -251,7 +251,7 @@ We initialize $N_p = 50 000$ electron macroparticles ($q = -1$, $m = 1$, $\varep
     \vspace{0.3em}
     \begin{subfigure}[b]{0.7\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_2.png}
+        \includegraphics[width=\textwidth]{figures/01_initial_two_beams/two_beams_2.png}
         \caption{Step 60 ($t = 0.240$): Spatial bunching and growth of the grid electric field $E(x)$.}
         \label{fig:two_beams_2}
     \end{subfigure}
@@ -259,7 +259,7 @@ We initialize $N_p = 50 000$ electron macroparticles ($q = -1$, $m = 1$, $\varep
     \vspace{0.3em}
     \begin{subfigure}[b]{0.7\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_3.png}
+        \includegraphics[width=\textwidth]{figures/01_initial_two_beams/two_beams_3.png}
         \caption{Step 84 ($t = 0.336$): Nonlinear particle trapping and formation of phase-space vortices.}
         \label{fig:two_beams_3}
     \end{subfigure}
@@ -267,7 +267,7 @@ We initialize $N_p = 50 000$ electron macroparticles ($q = -1$, $m = 1$, $\varep
     \vspace{0.3em}
     \begin{subfigure}[b]{0.7\textwidth}
         \centering
-        \includegraphics[width=\textwidth]{pic_presentation_assets/01_initial_two_beams/two_beams_4.png}
+        \includegraphics[width=\textwidth]{figures/01_initial_two_beams/two_beams_4.png}
         \caption{Step 168 ($t = 0.672$): Vortex coalescence into a single large phase-space hole.}
         \label{fig:two_beams_4}
     \end{subfigure}
@@ -294,7 +294,7 @@ To test this behavior, we initialize a cold plasma ($v_{\text{th}} = 0$, $N_p = 
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.92\textwidth]{pic_presentation_assets/02_validation_benchmarks/bench1_cold_plasma_oscillations.png}
+    \includegraphics[width=0.92\textwidth]{figures/02_validation_benchmarks/bench1_cold_plasma_oscillations.png}
     \caption{Cold plasma oscillation benchmark: space-time evolution of $E(x,t)$ (top and middle left), comparison of $\mathrm{Im}(\hat{E}_k(t))$ with analytical cosine oscillations for modes $m = 1$ and $m = 5$ (top and middle right), and normalized spectral power across modes $m \in \{1, 2, 5, 10\}$ compared against $\omega_p$ (bottom).}
     \label{fig:bench1}
 \end{figure}
@@ -333,7 +333,7 @@ And finally, we see that increasing $k$ shifts the peak frequency rightward via 
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=\textwidth]{pic_presentation_assets/02_validation_benchmarks/bench2_bohm_gross_dispersion.png}
+    \includegraphics[width=\textwidth]{figures/02_validation_benchmarks/bench2_bohm_gross_dispersion.png}
     \caption{Warm plasma Langmuir wave benchmark: measured oscillation frequencies $\omega(k)$ across a sweep of wavenumbers $k$ compared against the theoretical Bohm--Gross dispersion curve $\omega^2 = \omega_p^2 + 3k^2 v_{\text{th}}^2$.}
     \label{fig:bench2}
 \end{figure}
@@ -378,7 +378,7 @@ Zooming into $v \in [170, 290]$ (row 4, right) confirms that $f_0(v)$ slopes dow
 \noindent
 \begin{figure}[H]
     \centering
-    \includegraphics[width=\textwidth]{pic_presentation_assets/02_validation_benchmarks/bench3_landau_damping.png}
+    \includegraphics[width=\textwidth]{figures/02_validation_benchmarks/bench3_landau_damping.png}
     \captionof{figure}{Collisionless Landau damping benchmark: exponential decay of the spectral electric field $|\hat{E}_k(t)|$ compared against theoretical damping rates.}
     \label{fig:bench3}
 \end{figure}
@@ -401,7 +401,7 @@ To test this stability boundary and verify energy conservation, we perform a swe
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.9\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag1_energy_conservation_dt.png}
+    \includegraphics[width=0.9\textwidth]{figures/03_numerical_diagnostics/diag1_energy_conservation_dt.png}
     \caption{Time-step stability and energy conservation diagnostic across $\omega_p \Delta t$: energy partition and relative drift in stable ($\omega_p \Delta t < 2$) and unstable ($\omega_p \Delta t > 2$) regimes, second-order convergence scaling, and pinpoint verification of the Leapfrog stability threshold $\omega_p \Delta t = 2$.}
     \label{fig:diag1}
 \end{figure}
@@ -414,7 +414,7 @@ Figure~\ref{fig:diag2} illustrates this numerical heating across a sweep of grid
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.92\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag2_numerical_heating_aliasing.png}
+    \includegraphics[width=0.92\textwidth]{figures/03_numerical_diagnostics/diag2_numerical_heating_aliasing.png}
     \caption{Numerical grid heating diagnostic across spatial resolution ratios $\Delta x / \lambda_D$: secular total energy growth, velocity-space thermal broadening, onset of finite-grid aliasing near $\Delta x / \lambda_D = \pi$, and long-time energy trajectories.}
     \label{fig:diag2}
 \end{figure}
@@ -432,7 +432,7 @@ Figure~\ref{fig:diag3} compares all three shape functions in an under-resolved t
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag3_shape_functions_ngp_cic_tsc.png}
+    \includegraphics[width=\textwidth]{figures/03_numerical_diagnostics/diag3_shape_functions_ngp_cic_tsc.png}
     \caption{Comparison of 0th-order NGP, 1st-order CIC, and 2nd-order TSC particle shape functions ($\Delta x / \lambda_D = 2.5$, $N_p = 16{,}000$): spatial smoothness of $E(x)$ and $\rho(x)$, numerical heating rates, spectral filtering factor $S(k)$, and accuracy-versus-runtime trade-off.}
     \label{fig:diag3}
 \end{figure}
@@ -450,7 +450,7 @@ Figure~\ref{fig:diag4} demonstrates this scaling across a sweep from $N_{\text{p
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.9\textwidth]{pic_presentation_assets/03_numerical_diagnostics/diag4_ppc_shot_noise.png}
+    \includegraphics[width=0.9\textwidth]{figures/03_numerical_diagnostics/diag4_ppc_shot_noise.png}
     \caption{Statistical shot-noise scaling with particles per cell ($N_{\text{ppc}} = N_p / N_x$): electrostatic field energy fluctuations, velocity distribution granularity, log-log verification of $N_{\text{ppc}}^{-1}$ noise scaling, and accuracy-versus-CPU-time trade-off.}
     \label{fig:diag4}
 \end{figure}
@@ -478,14 +478,14 @@ Figure~\ref{fig:instab1} illustrates the four-stage evolution of the $m = 2$ mod
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab1_two_stream_overview.png}
+    \includegraphics[width=\textwidth]{figures/04_instability_analysis/instab1_two_stream_overview.png}
     \caption{Overview of the two-stream instability ($m = 2$, $k v_0 / \omega_p = 0.61$): phase-space evolution across initial counter-streaming beams, linear bunching, wave breaking, and trapped phase-space holes (top and middle), alongside exponential mode growth and beam-to-wave energy conversion (bottom).}
     \label{fig:instab1}
 \end{figure}
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab2_growth_rate_vs_k.png}
+    \includegraphics[width=\textwidth]{figures/04_instability_analysis/instab2_growth_rate_vs_k.png}
     \caption{Two-stream linear dispersion verification across modes $m = 1 \dots 8$: time evolution of unstable modes ($m = 1, 4$) versus linearly stable cutoff modes ($m = 6, 8$), and comparison of measured PIC growth rates $\gamma(k)/\omega_p$ against linear kinetic theory.}
     \label{fig:instab2}
 \end{figure}
@@ -498,7 +498,7 @@ Figure~\ref{fig:instab3} details these nonlinear kinetic structures at $\omega_p
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab3_nonlinear_trapping_holes.png}
+    \includegraphics[width=\textwidth]{figures/04_instability_analysis/instab3_nonlinear_trapping_holes.png}
     \caption{Nonlinear saturation and particle trapping diagnostics: phase-space separatrix and depleted BGK electron holes (top), Lagrangian trajectories and bounce oscillations of trapped versus passing electrons (middle), and nonlinear amplitude oscillations with velocity plateau flattening (bottom).}
     \label{fig:instab3}
 \end{figure}
@@ -511,7 +511,7 @@ As shown in Figure~\ref{fig:instab4} for mode $m = 3$, the electric field propag
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=\textwidth]{pic_presentation_assets/04_instability_analysis/instab4_bump_on_tail_overview.png}
+    \includegraphics[width=\textwidth]{figures/04_instability_analysis/instab4_bump_on_tail_overview.png}
     \caption{Bump-on-tail instability ($m = 3$, $v_{\text{ph}} = 49.8$): asymmetric beam trapping and traveling phase-space holes in the wave frame (top), rightward-propagating space-time wave packet and inverse Landau damping growth rate (middle), and quasilinear plateau flattening with beam-to-wave energy transfer (bottom).}
     \label{fig:instab4}
 \end{figure}
